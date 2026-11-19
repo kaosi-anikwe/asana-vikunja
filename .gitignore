@@ -27,3 +27,8 @@ htmlcov/
 
 # Jupyter
 .ipynb_checkpoints/
+
+# Migration runtime files
+.env
+migration_state.json
+migration.log
