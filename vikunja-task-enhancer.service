@@ -1,0 +1,14 @@
+[Unit]
+Description=Vikunja Task Enhancement Webhook Listener
+After=network.target
+
+[Service]
+Type=simple
+User=nobody
+EnvironmentFile=/etc/vikunja/task-enhancer.env
+ExecStart=/usr/bin/python3 /usr/local/bin/vikunja-task-enhancer.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

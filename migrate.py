@@ -43,6 +43,7 @@ log.addHandler(_sh)
 # Config
 # ---------------------------------------------------------------------------
 
+
 def _require(name: str) -> str:
     val = os.getenv(name)
     if not val:
@@ -136,7 +137,7 @@ _TRANSIENT = {500, 502, 503, 504}
 
 
 def _backoff(attempt: int) -> None:
-    time.sleep(min(2 ** attempt, 60))
+    time.sleep(min(2**attempt, 60))
 
 
 class AsanaClient:
@@ -165,7 +166,9 @@ class AsanaClient:
             return resp.json()
         raise RuntimeError(f"Asana GET {path} failed after 5 retries")
 
-    def paginate(self, path: str, params: Optional[dict] = None) -> Generator[dict, None, None]:
+    def paginate(
+        self, path: str, params: Optional[dict] = None
+    ) -> Generator[dict, None, None]:
         params = dict(params or {})
         params.setdefault("limit", 100)
         while True:
@@ -190,11 +193,23 @@ class VikunjaClient:
         for attempt in range(5):
             resp = self._client.request(method, url, **kwargs)
             if resp.status_code in _TRANSIENT:
-                log.warning("Vikunja %d on %s %s, retry %d", resp.status_code, method, path, attempt)
+                log.warning(
+                    "Vikunja %d on %s %s, retry %d",
+                    resp.status_code,
+                    method,
+                    path,
+                    attempt,
+                )
                 _backoff(attempt)
                 continue
             if resp.status_code in {400, 403, 422}:
-                log.error("Vikunja %d %s %s — %s", resp.status_code, method, path, resp.text[:500])
+                log.error(
+                    "Vikunja %d %s %s — %s",
+                    resp.status_code,
+                    method,
+                    path,
+                    resp.text[:500],
+                )
                 return None
             if resp.status_code == 404:
                 log.error("Vikunja 404 %s %s", method, path)
@@ -256,7 +271,9 @@ def format_date(due_on: Optional[str], due_at: Optional[str]) -> Optional[str]:
     return None
 
 
-def format_start_date(start_on: Optional[str], start_at: Optional[str]) -> Optional[str]:
+def format_start_date(
+    start_on: Optional[str], start_at: Optional[str]
+) -> Optional[str]:
     if start_at:
         return start_at if start_at.endswith("Z") else start_at + "Z"
     if start_on:
@@ -298,7 +315,10 @@ def build_description(notes: str, custom_fields: list[dict]) -> str:
 # Pass 1: Users & Labels
 # ---------------------------------------------------------------------------
 
-def _resolve_email(email: str, vikunja: VikunjaClient, state: StateStore) -> Optional[int]:
+
+def _resolve_email(
+    email: str, vikunja: VikunjaClient, state: StateStore
+) -> Optional[int]:
     """Search Vikunja for a user by email, caching results in state."""
     key = email.strip().lower()
     cached = state.get("users", key)
@@ -313,7 +333,9 @@ def _resolve_email(email: str, vikunja: VikunjaClient, state: StateStore) -> Opt
     return None
 
 
-def migrate_users_and_labels(asana: AsanaClient, vikunja: VikunjaClient, state: StateStore) -> None:
+def migrate_users_and_labels(
+    asana: AsanaClient, vikunja: VikunjaClient, state: StateStore
+) -> None:
     log.info("Pass 1: syncing users and labels")
 
     # Seed user cache from team members (gives id+username, no email — email
@@ -323,7 +345,11 @@ def migrate_users_and_labels(asana: AsanaClient, vikunja: VikunjaClient, state: 
     if team and "members" in team:
         for m in team["members"]:
             member_count += 1
-        log.info("Team '%s' has %d member(s); emails resolved on demand", team.get("name", ""), member_count)
+        log.info(
+            "Team '%s' has %d member(s); emails resolved on demand",
+            team.get("name", ""),
+            member_count,
+        )
     else:
         log.warning("Could not fetch team %d members", VIKUNJA_TEAM_ID)
 
@@ -331,11 +357,17 @@ def migrate_users_and_labels(asana: AsanaClient, vikunja: VikunjaClient, state: 
     existing_labels: dict[str, int] = {}
     labels_resp = vikunja.get("/labels")
     if labels_resp:
-        items = labels_resp if isinstance(labels_resp, list) else labels_resp.get("data", [])
+        items = (
+            labels_resp
+            if isinstance(labels_resp, list)
+            else labels_resp.get("data", [])
+        )
         for lbl in items:
             existing_labels[lbl["title"].strip().lower()] = lbl["id"]
 
-    for tag in asana.paginate(f"/workspaces/{ASANA_WORKSPACE_GID}/tags", {"opt_fields": "name,color"}):
+    for tag in asana.paginate(
+        f"/workspaces/{ASANA_WORKSPACE_GID}/tags", {"opt_fields": "name,color"}
+    ):
         gid = tag["gid"]
         if state.has("labels", gid):
             continue
@@ -361,6 +393,7 @@ def migrate_users_and_labels(asana: AsanaClient, vikunja: VikunjaClient, state: 
 # Pass 2: Projects, Team Access & Kanban Buckets
 # ---------------------------------------------------------------------------
 
+
 def migrate_projects(
     asana: AsanaClient,
     vikunja: VikunjaClient,
@@ -370,10 +403,12 @@ def migrate_projects(
     log.info("Pass 2: migrating projects and kanban buckets")
 
     opt_fields = "name,notes,html_notes,archived,color,gid"
-    projects = list(asana.paginate(
-        f"/workspaces/{ASANA_WORKSPACE_GID}/projects",
-        {"opt_fields": opt_fields},
-    ))
+    projects = list(
+        asana.paginate(
+            f"/workspaces/{ASANA_WORKSPACE_GID}/projects",
+            {"opt_fields": opt_fields},
+        )
+    )
 
     if project_gid_filter:
         projects = [p for p in projects if p["gid"] == project_gid_filter]
@@ -402,14 +437,19 @@ def migrate_projects(
             log.info("Created project '%s' → %d", name, project_id)
 
             # Grant team access
-            vikunja.put(f"/projects/{project_id}/teams", {"team_id": VIKUNJA_TEAM_ID, "right": 1})
+            vikunja.put(
+                f"/projects/{project_id}/teams",
+                {"team_id": VIKUNJA_TEAM_ID, "right": 1},
+            )
 
         project_id = state.get("projects", gid)
 
         # Kanban view
         if not state.has("kanban_views", gid):
             views = vikunja.get(f"/projects/{project_id}/views")
-            views_list = views if isinstance(views, list) else (views or {}).get("data", [])
+            views_list = (
+                views if isinstance(views, list) else (views or {}).get("data", [])
+            )
             kanban_view_id = None
             for v in views_list:
                 if v.get("view_kind") == "kanban":
@@ -427,7 +467,9 @@ def migrate_projects(
             continue
 
         # Sections → Buckets
-        sections = list(asana.paginate(f"/projects/{gid}/sections", {"opt_fields": "name,gid"}))
+        sections = list(
+            asana.paginate(f"/projects/{gid}/sections", {"opt_fields": "name,gid"})
+        )
         for idx, section in enumerate(sections):
             sgid = section["gid"]
             if state.has("buckets", sgid):
@@ -442,7 +484,9 @@ def migrate_projects(
             )
             if bresult:
                 state.set("buckets", sgid, bresult["id"])
-                log.debug("Created bucket '%s' → %d", section.get("name"), bresult["id"])
+                log.debug(
+                    "Created bucket '%s' → %d", section.get("name"), bresult["id"]
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +568,9 @@ def _create_task(
         if uid:
             vikunja.put(f"/tasks/{task_id}/assignees", {"user_id": uid})
         else:
-            log.warning("Assignee '%s' not found in Vikunja; task '%s' unassigned", email, name)
+            log.warning(
+                "Assignee '%s' not found in Vikunja; task '%s' unassigned", email, name
+            )
 
     # Labels
     for tag in task.get("tags", []):
@@ -535,24 +581,41 @@ def _create_task(
 
     # Parent relation
     if parent_task_id is not None:
-        vikunja.put(f"/tasks/{parent_task_id}/relations", {
-            "other_task_id": task_id,
-            "relation_kind": "subtask",
-        })
+        vikunja.put(
+            f"/tasks/{parent_task_id}/relations",
+            {
+                "other_task_id": task_id,
+                "relation_kind": "subtask",
+            },
+        )
 
     # Subtasks (recursive)
     if task.get("num_subtasks", 0) > 0:
-        for subtask in asana.paginate(f"/tasks/{gid}/subtasks", {"opt_fields": _TASK_OPT_FIELDS}):
-            _create_task(asana, vikunja, state, subtask, project_id, project_gid, parent_task_id=task_id)
+        for subtask in asana.paginate(
+            f"/tasks/{gid}/subtasks", {"opt_fields": _TASK_OPT_FIELDS}
+        ):
+            _create_task(
+                asana,
+                vikunja,
+                state,
+                subtask,
+                project_id,
+                project_gid,
+                parent_task_id=task_id,
+            )
 
     return task_id
 
 
-def migrate_tasks(asana: AsanaClient, vikunja: VikunjaClient, state: StateStore) -> None:
+def migrate_tasks(
+    asana: AsanaClient, vikunja: VikunjaClient, state: StateStore
+) -> None:
     log.info("Pass 3: migrating tasks and subtasks")
     for proj_gid, project_id in state.all("projects").items():
         log.info("Migrating tasks for project gid=%s", proj_gid)
-        for task in asana.paginate(f"/projects/{proj_gid}/tasks", {"opt_fields": _TASK_OPT_FIELDS}):
+        for task in asana.paginate(
+            f"/projects/{proj_gid}/tasks", {"opt_fields": _TASK_OPT_FIELDS}
+        ):
             _create_task(asana, vikunja, state, task, project_id, proj_gid)
 
 
@@ -560,7 +623,10 @@ def migrate_tasks(asana: AsanaClient, vikunja: VikunjaClient, state: StateStore)
 # Pass 4: Dependencies
 # ---------------------------------------------------------------------------
 
-def migrate_dependencies(asana: AsanaClient, vikunja: VikunjaClient, state: StateStore) -> None:
+
+def migrate_dependencies(
+    asana: AsanaClient, vikunja: VikunjaClient, state: StateStore
+) -> None:
     log.info("Pass 4: migrating task dependencies")
     all_tasks = state.all("tasks")
     total = len(all_tasks)
@@ -576,12 +642,17 @@ def migrate_dependencies(asana: AsanaClient, vikunja: VikunjaClient, state: Stat
                 continue
             blocker_id = state.get("tasks", blocker_gid)
             if not blocker_id:
-                log.warning("Dependency blocker gid=%s not migrated yet, skipping", blocker_gid)
+                log.warning(
+                    "Dependency blocker gid=%s not migrated yet, skipping", blocker_gid
+                )
                 continue
-            result = vikunja.put(f"/tasks/{task_id}/relations", {
-                "other_task_id": blocker_id,
-                "relation_kind": "blocked",
-            })
+            result = vikunja.put(
+                f"/tasks/{task_id}/relations",
+                {
+                    "other_task_id": blocker_id,
+                    "relation_kind": "blocked",
+                },
+            )
             if result is not None:
                 state.set("completed_relations", relation_key)
 
@@ -589,6 +660,7 @@ def migrate_dependencies(asana: AsanaClient, vikunja: VikunjaClient, state: Stat
 # ---------------------------------------------------------------------------
 # Pass 5: Comments & Attachments
 # ---------------------------------------------------------------------------
+
 
 def migrate_comments_and_attachments(
     asana: AsanaClient,
@@ -604,9 +676,12 @@ def migrate_comments_and_attachments(
         if i % 50 == 0 or i == total:
             log.info("Pass 5: processing task %d/%d", i, total)
         # Comments
-        stories = asana.get(f"/tasks/{task_gid}/stories", {
-            "opt_fields": "gid,resource_subtype,text,created_at,created_by.name",
-        })
+        stories = asana.get(
+            f"/tasks/{task_gid}/stories",
+            {
+                "opt_fields": "gid,resource_subtype,text,created_at,created_by.name",
+            },
+        )
         for story in stories.get("data", []):
             if story.get("resource_subtype") != "comment_added":
                 continue
@@ -627,16 +702,22 @@ def migrate_comments_and_attachments(
         if skip_attachments:
             continue
 
-        atts = asana.get(f"/tasks/{task_gid}/attachments", {
-            "opt_fields": "gid,name,download_url,size",
-        })
+        atts = asana.get(
+            f"/tasks/{task_gid}/attachments",
+            {
+                "opt_fields": "gid,name,download_url,size",
+            },
+        )
         for att in atts.get("data", []):
             agid = att["gid"]
             if state.has("completed_attachments", agid):
                 continue
             download_url = att.get("download_url")
             if not download_url:
-                log.info("Skipping external attachment '%s' (no download_url)", att.get("name"))
+                log.info(
+                    "Skipping external attachment '%s' (no download_url)",
+                    att.get("name"),
+                )
                 continue
 
             filename = att.get("name", "attachment")
@@ -676,13 +757,19 @@ def migrate_comments_and_attachments(
 # Dry-run wrapper
 # ---------------------------------------------------------------------------
 
+
 class DryRunVikunja(VikunjaClient):
     _fake_id = 10000
 
     def request(self, method: str, path: str, **kwargs) -> Optional[dict]:
         if method.upper() in {"PUT", "POST"}:
             payload = kwargs.get("json") or kwargs.get("files", {})
-            log.info("[DRY-RUN] %s %s — %s", method, path, json.dumps(payload, default=str)[:200])
+            log.info(
+                "[DRY-RUN] %s %s — %s",
+                method,
+                path,
+                json.dumps(payload, default=str)[:200],
+            )
             DryRunVikunja._fake_id += 1
             return {"id": DryRunVikunja._fake_id}
         return super().request(method, path, **kwargs)
@@ -692,12 +779,22 @@ class DryRunVikunja(VikunjaClient):
 # Entry point
 # ---------------------------------------------------------------------------
 
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Migrate Asana workspace to Vikunja")
-    parser.add_argument("--dry-run", action="store_true", help="Log payloads without writing to Vikunja")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Log payloads without writing to Vikunja"
+    )
     parser.add_argument("--project-gid", metavar="GID", help="Migrate a single project")
-    parser.add_argument("--skip-attachments", action="store_true", help="Skip binary attachment uploads")
-    parser.add_argument("--state-file", default="migration_state.json", metavar="PATH", help="Idempotency checkpoint file")
+    parser.add_argument(
+        "--skip-attachments", action="store_true", help="Skip binary attachment uploads"
+    )
+    parser.add_argument(
+        "--state-file",
+        default="migration_state.json",
+        metavar="PATH",
+        help="Idempotency checkpoint file",
+    )
     args = parser.parse_args()
 
     load_config()

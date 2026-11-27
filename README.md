@@ -92,6 +92,16 @@ Every resource created in Vikunja is recorded in `migration_state.json` mapping 
 1. Re-enable email in Vikunja `config.yml` (`mailer.enabled: true`) and restart the service.
 2. Back up the database (`mysqldump`) and the Vikunja `files/` directory.
 
+## Vikunja enhancements
+
+After migration, a webhook listener ([`vikunja-task-enhancer.py`](vikunja-task-enhancer.py)) can be deployed as a systemd service to add Asana-like behaviour to Vikunja:
+
+- **Subtask labelling** — child tasks are tagged `subtask` automatically, powering a Kanban filter that hides them from the board
+- **Deep clone** — tag a task `deep-clone` and duplicate it to recursively recreate its full subtask tree in the new task's project
+- **Cascade project move** — moving a parent task to a different project moves all its subtasks with it, cascading down every level
+
+See [TASK-ENHANCER.md](TASK-ENHANCER.md) for full setup instructions.
+
 ## Running without pyproject.toml
 
 ```bash
