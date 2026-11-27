@@ -230,6 +230,9 @@ class VikunjaClient:
     def post(self, path: str, json: Optional[dict] = None) -> Optional[dict]:
         return self.request("POST", path, json=json)
 
+    def delete(self, path: str) -> Optional[dict]:
+        return self.request("DELETE", path)
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -459,6 +462,24 @@ def migrate_projects(
                 kanban_view_id = views_list[0]["id"]
             if kanban_view_id:
                 state.set("kanban_views", gid, kanban_view_id)
+                # Remove the default "Done" bucket Vikunja creates automatically.
+                # Completed tasks stay in their original bucket; the done field on
+                # the task carries the completion state instead.
+                existing_buckets = (
+                    vikunja.get(
+                        f"/projects/{project_id}/views/{kanban_view_id}/buckets"
+                    )
+                    or []
+                )
+                if isinstance(existing_buckets, list):
+                    for b in existing_buckets:
+                        if b.get("title", "").strip().lower() == "done":
+                            vikunja.delete(
+                                f"/projects/{project_id}/views/{kanban_view_id}/buckets/{b['id']}"
+                            )
+                            log.debug(
+                                "Deleted default 'Done' bucket for project '%s'", name
+                            )
         else:
             kanban_view_id = state.get("kanban_views", gid)
 
@@ -540,7 +561,7 @@ def _create_task(
     payload: dict[str, Any] = {
         "title": name,
         "description": description,
-        "done": False,
+        "done": task.get("completed", False),
         "priority": priority,
     }
     if bucket_id:
@@ -611,7 +632,7 @@ def migrate_tasks(
     asana: AsanaClient, vikunja: VikunjaClient, state: StateStore
 ) -> None:
     log.info("Pass 3: migrating tasks and subtasks")
-    for proj_gid, project_id in state.all("projects").items():
+    for proj_gid, project_id in dict(state.all("projects")).items():
         log.info("Migrating tasks for project gid=%s", proj_gid)
         for task in asana.paginate(
             f"/projects/{proj_gid}/tasks", {"opt_fields": _TASK_OPT_FIELDS}
@@ -628,7 +649,7 @@ def migrate_dependencies(
     asana: AsanaClient, vikunja: VikunjaClient, state: StateStore
 ) -> None:
     log.info("Pass 4: migrating task dependencies")
-    all_tasks = state.all("tasks")
+    all_tasks = dict(state.all("tasks"))
     total = len(all_tasks)
     for i, (task_gid, task_id) in enumerate(all_tasks.items(), 1):
         if i % 50 == 0 or i == total:
@@ -669,7 +690,7 @@ def migrate_comments_and_attachments(
     skip_attachments: bool,
 ) -> None:
     log.info("Pass 5: migrating comments and attachments")
-    all_tasks = state.all("tasks")
+    all_tasks = dict(state.all("tasks"))
     total = len(all_tasks)
 
     for i, (task_gid, task_id) in enumerate(all_tasks.items(), 1):
@@ -772,6 +793,9 @@ class DryRunVikunja(VikunjaClient):
             )
             DryRunVikunja._fake_id += 1
             return {"id": DryRunVikunja._fake_id}
+        if method.upper() == "DELETE":
+            log.info("[DRY-RUN] DELETE %s", path)
+            return {}
         return super().request(method, path, **kwargs)
 
 
